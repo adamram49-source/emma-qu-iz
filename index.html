@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Extreme Racing 3D - Pro Fixed</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root { --primary: #ff4400; --secondary: #ffcc00; --bg: #050505; }
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: white; user-select: none; touch-action: none; }
+        
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            background: radial-gradient(circle, #1a1a2e 0%, #050505 100%); z-index: 100; text-align: center; padding: 20px; box-sizing: border-box;
+        }
+        .hidden { display: none !important; }
+
+        .card {
+            background: rgba(255,255,255,0.05); padding: 25px; border-radius: 24px;
+            border: 1px solid rgba(255,68,0,0.3); width: 100%; max-width: 450px;
+            backdrop-filter: blur(15px); box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+        }
+
+        input {
+            width: 100%; padding: 15px; margin: 10px 0; border-radius: 12px; border: 1px solid #444;
+            background: rgba(0,0,0,0.5); color: white; box-sizing: border-box; font-size: 18px; text-align: center;
+        }
+
+        .btn {
+            background: var(--primary); color: white; border: none; padding: 16px 30px;
+            font-size: 20px; font-weight: bold; border-radius: 12px; cursor: pointer;
+            width: 100%; transition: 0.2s; box-shadow: 0 8px 20px rgba(255,68,0,0.3);
+        }
+        .btn:hover { background: #ff6600; transform: translateY(-2px); }
+
+        .shop-container {
+            margin: 15px 0; max-height: 200px; overflow-y: auto;
+            display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 5px;
+            background: rgba(0,0,0,0.3); border-radius: 12px;
+        }
+        .car-item {
+            aspect-ratio: 1; border-radius: 8px; border: 2px solid #333;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            cursor: pointer; transition: 0.2s; position: relative; font-size: 10px;
+        }
+        .car-item.active { border-color: var(--secondary); background: rgba(255,204,0,0.1); }
+        .car-color-preview { width: 70%; height: 40%; border-radius: 4px; margin-bottom: 4px; }
+
+        #hud { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; padding: 15px; box-sizing: border-box; }
+        .hud-stats { display: flex; justify-content: space-between; }
+        .stat-box { background: rgba(0,0,0,0.7); padding: 8px 12px; border-radius: 10px; border: 1px solid var(--primary); text-align: center; min-width: 70px; }
+        .stat-val { font-size: 22px; font-weight: 800; color: var(--secondary); display: block; }
+        .stat-lbl { font-size: 9px; text-transform: uppercase; color: #aaa; }
+        
+        #progress-bar { width: 60%; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; margin: 15px auto; overflow: hidden; }
+        #progress-fill { width: 0%; height: 100%; background: #00ff00; transition: width 0.1s; }
+
+        #notification {
+            position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+            background: var(--primary); color: white; padding: 10px 20px; border-radius: 8px;
+            z-index: 1000; opacity: 0; transition: 0.3s; pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="notification"></div>
+
+    <div id="auth-screen" class="screen">
+        <div class="card">
+            <h1 style="color:var(--primary); margin:0;">EXTREME RACING</h1>
+            <p style="font-size:14px; color:#ccc;">Pro Edition Fixed</p>
+            <input type="text" id="username-input" placeholder="שם משתמש (באנגלית)">
+            <button class="btn" onclick="login()">התחבר</button>
+            <p id="db-status" style="font-size:11px; margin-top:10px; color:#888;">בודק חיבור לשרת...</p>
+        </div>
+    </div>
+
+    <div id="lobby-screen" class="screen hidden">
+        <div class="card">
+            <h2 id="welcome-msg" style="margin:0 0 10px 0;">שלום!</h2>
+            <div style="display:flex; gap:10px;">
+                <div class="stat-box" style="flex:1;"><span class="stat-lbl">מטבעות</span><span id="lobby-coins" class="stat-val">0</span></div>
+                <div class="stat-box" style="flex:1;"><span class="stat-lbl">שלב נוכחי</span><span id="lobby-level" class="stat-val">1</span></div>
+            </div>
+            <div class="shop-container" id="car-shop"></div>
+            <button class="btn" onclick="startNewRace()">צא לדרך! 🏁</button>
+        </div>
+    </div>
+
+    <div id="game-container" class="hidden" style="position:absolute; top:0; left:0; width:100%; height:100%;"></div>
+    
+    <div id="hud" class="hidden">
+        <div class="hud-stats">
+            <div class="stat-box"><span id="hud-level" class="stat-val">1</span><span class="stat-lbl">שלב</span></div>
+            <div class="stat-box"><span id="hud-speed" class="stat-val">0</span><span class="stat-lbl">קמ"ש</span></div>
+            <div class="stat-box"><span id="hud-coins" class="stat-val">0</span><span class="stat-lbl">כסף</span></div>
+        </div>
+        <div id="progress-bar"><div id="progress-fill"></div></div>
+    </div>
+
+    <div id="msg-screen" class="screen hidden">
+        <div class="card">
+            <h1 id="msg-title">המשחק נגמר</h1>
+            <p id="msg-desc" style="margin-bottom:20px;"></p>
+            <button class="btn" onclick="goToLobby()">חזרה ללובי</button>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getDatabase, ref, set, get, onValue, update } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBkC_IAAXntp0WYJ0PWXNan9IvCZeNka-E",
+            authDomain: "car-race-bb591.firebaseapp.com",
+            databaseURL: "https://car-race-bb591-default-rtdb.firebaseio.com",
+            projectId: "car-race-bb591",
+            storageBucket: "car-race-bb591.firebasestorage.app",
+            messagingSenderId: "936777159496",
+            appId: "1:936777159496:web:e2c223f57ca7c52360597d"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getDatabase(app);
+
+        let userState = { coins: 0, level: 1, owned: ['#ff4400'], active: '#ff4400' };
+        let userPath = "";
+
+        const COLORS = [
+            { hex: '#ff4400', price: 0 }, { hex: '#0066ff', price: 100 }, { hex: '#00ff88', price: 100 },
+            { hex: '#ffcc00', price: 200 }, { hex: '#ff00ff', price: 200 }, { hex: '#ffffff', price: 300 },
+            { hex: '#555555', price: 300 }, { hex: '#8800ff', price: 400 }, { hex: '#00ffff', price: 400 },
+            { hex: '#ff8800', price: 500 }, { hex: '#77ff00', price: 500 }, { hex: '#ff0088', price: 600 },
+            { hex: '#222222', price: 600 }, { hex: '#aaff00', price: 700 }, { hex: '#00aaff', price: 700 },
+            { hex: '#ff0000', price: 800 }, { hex: '#0000ff', price: 800 }, { hex: '#00ff00', price: 800 },
+            { hex: '#b8860b', price: 1000 }, { hex: '#ffd700', price: 2000 }
+        ];
+
+        signInAnonymously(auth).then(() => {
+            document.getElementById('db-status').innerText = "מחובר ✓";
+        }).catch(() => { document.getElementById('db-status').innerText = "שגיאת חיבור!"; });
+
+        window.login = async () => {
+            const raw = document.getElementById('username-input').value.trim().toLowerCase();
+            const username = raw.replace(/[^a-z0-9]/g, '');
+            if (username.length < 2) return notify("שם קצר מדי");
+
+            userPath = `players/${username}`;
+            const userRef = ref(db, userPath);
+
+            try {
+                const snap = await get(userRef);
+                if (snap.exists()) {
+                    userState = snap.val();
+                } else {
+                    userState = { username, coins: 0, level: 1, owned: ['#ff4400'], active: '#ff4400' };
+                    await set(userRef, userState);
+                }
+
+                onValue(userRef, (s) => {
+                    if (s.exists()) {
+                        userState = s.val();
+                        updateLobby();
+                    }
+                });
+
+                document.getElementById('welcome-msg').innerText = "שלום, " + username;
+                showScreen('lobby-screen');
+                updateLobby();
+            } catch (e) { notify("שגיאת מסד נתונים"); }
+        };
+
+        async function syncDB() {
+            if (userPath) await update(ref(db, userPath), userState);
+        }
+
+        function updateLobby() {
+            document.getElementById('lobby-coins').innerText = userState.coins;
+            document.getElementById('lobby-level').innerText = userState.level;
+            const shop = document.getElementById('car-shop');
+            shop.innerHTML = '';
+            
+            COLORS.forEach(c => {
+                const isOwned = userState.owned.includes(c.hex);
+                const isActive = userState.active === c.hex;
+                const item = document.createElement('div');
+                item.className = `car-item ${isActive ? 'active' : ''}`;
+                item.innerHTML = `<div class="car-color-preview" style="background:${c.hex}"></div>
+                                 <span>${isOwned ? (isActive ? 'פעיל' : 'בחר') : c.price + '$'}</span>`;
+                item.onclick = () => {
+                    if (isOwned) { userState.active = c.hex; syncDB(); }
+                    else if (userState.coins >= c.price) {
+                        userState.coins -= c.price;
+                        userState.owned.push(c.hex);
+                        userState.active = c.hex;
+                        syncDB();
+                    } else notify("אין מספיק כסף");
+                };
+                shop.appendChild(item);
+            });
+        }
+
+        // --- 3D Engine ---
+        const LANES = [-4.5, 0, 4.5];
+        let scene, camera, renderer, clock, playerMesh;
+        let isRunning = false, speed = 30, targetSpeed = 60, dist = 0, sessionCoins = 0, lane = 1, targetX = 0;
+        let opponents = [], coins = [], spawnTimer = 0;
+        let touchStart = { x: 0, y: 0 };
+
+        function initEngine() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a1a);
+            scene.fog = new THREE.Fog(0x0a0a1a, 40, 180);
+
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth/window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.getElementById('game-container').appendChild(renderer.domElement);
+
+            scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+            const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+            sun.position.set(10, 20, 10);
+            scene.add(sun);
+
+            const road = new THREE.Mesh(new THREE.PlaneGeometry(16, 30000), new THREE.MeshPhongMaterial({color: 0x111111}));
+            road.rotation.x = -Math.PI/2;
+            scene.add(road);
+
+            clock = new THREE.Clock();
+
+            window.addEventListener('keydown', e => {
+                if(!isRunning) return;
+                if(e.key === 'ArrowLeft') moveLane(-1);
+                if(e.key === 'ArrowRight') moveLane(1);
+                if(e.key === 'ArrowUp') accel(25);
+                if(e.key === 'ArrowDown') accel(-25);
+            });
+
+            window.addEventListener('touchstart', e => { touchStart.x = e.touches[0].clientX; touchStart.y = e.touches[0].clientY; });
+            window.addEventListener('touchend', e => {
+                if(!isRunning) return;
+                const dx = e.changedTouches[0].clientX - touchStart.x;
+                const dy = e.changedTouches[0].clientY - touchStart.y;
+                if(Math.abs(dx) > Math.abs(dy)) {
+                    if(Math.abs(dx) > 30) moveLane(dx > 0 ? 1 : -1);
+                } else {
+                    if(Math.abs(dy) > 30) accel(dy < 0 ? 40 : -40);
+                }
+            });
+
+            animate();
+        }
+
+        function createCar(color) {
+            const g = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.8, 4), new THREE.MeshPhongMaterial({color}));
+            body.position.y = 0.6; g.add(body);
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.6, 2), new THREE.MeshPhongMaterial({color: 0x111111}));
+            cabin.position.set(0, 1.3, -0.2); g.add(cabin);
+            return g;
+        }
+
+        window.startNewRace = () => {
+            showScreen('hud');
+            if(!renderer) initEngine();
+            resetGame();
+        };
+
+        function resetGame() {
+            if(playerMesh) scene.remove(playerMesh);
+            playerMesh = createCar(userState.active);
+            playerMesh.position.set(0, 0, 0); // Always start at 0
+            scene.add(playerMesh);
+            
+            opponents.forEach(o => scene.remove(o.mesh)); opponents = [];
+            coins.forEach(c => scene.remove(c)); coins = [];
+            
+            speed = 30; 
+            targetSpeed = 60;
+            dist = 0; sessionCoins = 0; lane = 1; targetX = 0;
+            spawnTimer = 0;
+            isRunning = true;
+        }
+
+        function moveLane(dir) {
+            lane = Math.max(0, Math.min(2, lane + dir));
+            targetX = LANES[lane];
+        }
+
+        function accel(amt) {
+            const max = 100 + (userState.level * 10);
+            targetSpeed = Math.max(30, Math.min(max, targetSpeed + amt));
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if(!isRunning) return;
+            const dt = clock.getDelta();
+
+            speed += (targetSpeed - speed) * dt * 2.5;
+            const moveStep = (speed / 3.6) * dt;
+            playerMesh.position.z -= moveStep;
+            dist += moveStep;
+            playerMesh.position.x += (targetX - playerMesh.position.x) * dt * 10;
+            
+            camera.position.set(playerMesh.position.x * 0.5, 5, playerMesh.position.z + 10);
+            camera.lookAt(playerMesh.position.x, 1.5, playerMesh.position.z - 10);
+
+            // Spawning with logic
+            spawnTimer += dt;
+            if(spawnTimer > 1.2 && Math.random() < 0.5) {
+                spawnEnemy();
+                spawnTimer = 0;
+            }
+            if(Math.random() < 0.02) spawnCoin();
+
+            // AI Opponents
+            for(let i = opponents.length - 1; i >= 0; i--) {
+                const o = opponents[i];
+                o.mesh.position.z -= (o.speed / 3.6) * dt;
+                
+                // AI Lane change logic
+                o.aiTimer -= dt;
+                if(o.aiTimer <= 0) {
+                    o.lane = Math.max(0, Math.min(2, o.lane + (Math.random() > 0.5 ? 1 : -1)));
+                    o.aiTimer = 1.5 + Math.random() * 2;
+                }
+                o.mesh.position.x += (LANES[o.lane] - o.mesh.position.x) * dt * 3;
+
+                // Collision
+                if(playerMesh.position.distanceTo(o.mesh.position) < 2.3) {
+                    finish(false);
+                    return;
+                }
+                // Cleanup
+                if(o.mesh.position.z > playerMesh.position.z + 20) {
+                    scene.remove(o.mesh); opponents.splice(i, 1);
+                }
+            }
+
+            // Coins
+            for(let i = coins.length - 1; i >= 0; i--) {
+                const c = coins[i];
+                c.rotation.y += dt * 5;
+                if(playerMesh.position.distanceTo(c.position) < 2) {
+                    scene.remove(c); coins.splice(i, 1);
+                    sessionCoins += 15;
+                } else if(c.position.z > playerMesh.position.z + 20) {
+                    scene.remove(c); coins.splice(i, 1);
+                }
+            }
+
+            document.getElementById('hud-speed').innerText = Math.floor(speed);
+            document.getElementById('hud-coins').innerText = sessionCoins;
+            document.getElementById('hud-level').innerText = userState.level;
+            document.getElementById('progress-fill').style.width = Math.min(100, (dist / 1500 * 100)) + "%";
+
+            if(dist >= 1500) finish(true);
+            renderer.render(scene, camera);
+        }
+
+        function spawnEnemy() {
+            const c = COLORS[Math.floor(Math.random() * COLORS.length)].hex;
+            const mesh = createCar(c);
+            const l = Math.floor(Math.random() * 3);
+            mesh.position.set(LANES[l], 0, playerMesh.position.z - 150);
+            scene.add(mesh);
+            opponents.push({ 
+                mesh, 
+                lane: l, 
+                speed: (speed * 0.5) + Math.random() * 30,
+                aiTimer: 1 + Math.random() * 2 
+            });
+        }
+
+        function spawnCoin() {
+            const c = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.2, 8, 16), new THREE.MeshPhongMaterial({color: 0xffcc00}));
+            c.position.set(LANES[Math.floor(Math.random()*3)], 1, playerMesh.position.z - 130);
+            scene.add(c); coins.push(c);
+        }
+
+        function finish(won) {
+            isRunning = false;
+            if(won) {
+                userState.coins += sessionCoins + 100;
+                userState.level += 1; // Explicitly +1
+            } else {
+                userState.coins += sessionCoins;
+            }
+            syncDB();
+            document.getElementById('msg-title').innerText = won ? "ניצחון! 🏁" : "התרסקת! 💥";
+            document.getElementById('msg-desc').innerText = won ? `עברת לשלב ${userState.level}. קיבלת בונוס!` : `לא נורא, נסה שוב את שלב ${userState.level}.`;
+            showScreen('msg-screen');
+        }
+
+        function showScreen(id) {
+            ['auth-screen', 'lobby-screen', 'game-container', 'hud', 'msg-screen'].forEach(s => document.getElementById(s).classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+            if(id === 'hud') document.getElementById('game-container').classList.remove('hidden');
+        }
+
+        function notify(m) {
+            const n = document.getElementById('notification');
+            n.innerText = m; n.style.opacity = 1;
+            setTimeout(() => n.style.opacity = 0, 3000);
+        }
+        window.goToLobby = () => showScreen('lobby-screen');
+    </script>
+</body>
+</html>
